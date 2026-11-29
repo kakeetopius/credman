@@ -1,6 +1,6 @@
-# credman
+# cman
 
-A simple command-line tool to manage and securely store secrets like login credentials and keys locally.
+cman is a local command-line credential manager for login credentials and keys.
 
 ## Features
 
@@ -22,183 +22,123 @@ cd credman
 cargo install --path .
 ```
 
-## Quick Start
+## Quick start
 
-### Initialize the database
-
-```bash
+```sh
 cman init
+
+cman login add --name github --user myusername
+cman login get github --field pass
+
+cman key add --name youtube --description "youtube api key"
+cman key get youtube --field key
 ```
 
-By default, the database is stored at `~/.creds.db`. You can specify a custom path:
+## Database location
 
-```bash
-cman init --path /custom/path/to/database.db
+cman looks for its database in this order:
+
+1. Explicitly passed via cli flag `--db-file`
+2. Environment variable `$CMAN_DBFILE`
+3. Default Location `$HOME/.creds.db`
+
+## Login credentials
+
+```sh
+# Add a login; cman generates a password by default
+cman login add --name github --user myusername
+
+# Add a login with an explicit password
+cman login add --name github --user myusername --password 'secret'
+
+# Add a login and prompt for its password
+cman login add --name github --user myusername --no-auto
+
+# Get a field
+cman login get github --field pass
+cman login get github --field user
+cman login get github --field name
+
+# Get multiple entries
+cman login get --multiple
+
+# Change a field
+cman login change github --field pass
+cman login change github --field user --value newusername
+
+# List and delete
+cman login ls
+cman login delete github
 ```
 
-And then set the `$CMAN_DBFILE` environment variable so that it can be found later:
+## Keys
 
-```bash
-export CMAN_DBFILE=/path/to/database.db
+```sh
+# Add a key
+cman key add --name openapi --description "Production key"
+
+# Add a key with a value
+cman key add --name openapi --key 'sk_live_blah'
+
+# Get a field
+cman key get openapi --field key
+cman key get openapi --field desc
+cman key get openapi --field user
+
+# Change a field
+cman key change openapi --field desc --value "New description"
+
+# List and delete
+cman key ls
+cman key delete openapi
 ```
 
-<details>
-<summary>Add a secret</summary>
+## Import and export
 
-Add a login credential with auto-generated password:
+Import entries from a CSV file:
 
-```bash
-cman add github
+```sh
+cman import --file secrets.csv
 ```
 
-Add with a custom password (interactive prompt):
+The format below is used for importing credentials. Use `?` as the password placeholder to generate a password:
 
-```bash
-cman add github --no-auto
+```csv
+login,name,username,password
+key,name,username,description,key_value
 ```
 
-Add a key:
+Note that the first field should either be 'login' or 'key'.
 
-```bash
-cman add openai --type key
+Export entries:
+
+```sh
+cman export
+cman export --format json --pretty
+cman export --format list --output secrets.csv
 ```
 
-Specify password length:
+## Other commands
 
-```bash
-cman add github --len 32
-```
-
-</details>
-
-<details>
-<summary>Retrieve a secret</summary>
-
-Get all details for a credential:
-
-```bash
-cman get github
-```
-
-Get a specific field:
-
-```bash
-cman get github --field user
-```
-
-Get secrets interactively from a menu:
-
-```bash
-cman get
-
-cman get --multiple
-```
-
-Output as JSON:
-
-```bash
-cman get github --json
-```
-
-</details>
-
-<details>
-<summary>List all secrets</summary>
-
-List all login credentials:
-
-```bash
+```sh
+# List every stored entry
 cman ls
+
+# Change the master password
+cman admin change-master
+
+# Generate shell completions
+cman completions bash
 ```
 
-List all keys:
+## Help
 
-```bash
-cman ls --type key
+```sh
+cman --help
+cman login --help
+cman login add --help
+cman key get --help
 ```
-
-Output as JSON:
-
-```bash
-cman ls --json
-```
-
-</details>
-
-<details>
-<summary>Modify a secret</summary>
-
-Change a credential's password:
-
-```bash
-cman change github
-```
-
-Change a specific field:
-
-```bash
-cman change github --field user
-```
-
-Change the master password:
-
-```bash
-cman change master
-```
-
-</details>
-
-<details>
-<summary>Delete a secret</summary>
-
-Delete a single credential:
-
-```bash
-cman delete github
-```
-
-Delete multiple secrets interactively:
-
-```bash
-cman delete --multiple
-```
-
-</details>
-
-<details>
-<summary>Batch Operations</summary>
-
-Add multiple credentials from a file:
-
-```bash
-cman add credentials.txt --batch
-```
-
-### Batch file format
-
-Each line contains comma-separated fields. The first field specifies the secret type.
-
-**Login format**: `login,secretname,username,password`
-**Key format**: `key,secretname,username,description,key`
-
-To auto-generate a password for a login, use `?` as the password:
-
-```
-login,github,myusername,?
-login,gmail,myemail@gmail.com,?
-key,openai,user123,my key,sk-1234567890abcdef
-```
-
-</details>
-
-## Environment Variables
-
-- `$CMAN_DBFILE`: Path to the credential database (defaults to `~/.creds.db`)
-
-## Secret Types
-
-- **Login**: Username and password credentials
-- **Key**: Keys with optional description
 
 ## Security
 
@@ -209,4 +149,4 @@ key,openai,user123,my key,sk-1234567890abcdef
 
 ## License
 
-MIT
+[MIT](./LICENSE)

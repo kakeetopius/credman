@@ -4,11 +4,11 @@ use arboard::Clipboard;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::util::{argparser::FieldType, ioutils::print_result};
+use crate::util::argparser::{KeyField, LoginField};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type")]
-pub enum Secret {
+pub enum VaultEntry {
     #[serde(rename = "login")]
     Login(LoginDetails),
     #[serde(rename = "key")]
@@ -34,19 +34,19 @@ pub struct KeyDetails {
     pub key_last_changed: DateTime<Utc>,
 }
 
-impl From<LoginDetails> for Secret {
+impl From<LoginDetails> for VaultEntry {
     fn from(value: LoginDetails) -> Self {
-        Secret::Login(value)
+        VaultEntry::Login(value)
     }
 }
 
-impl From<KeyDetails> for Secret {
+impl From<KeyDetails> for VaultEntry {
     fn from(value: KeyDetails) -> Self {
-        Secret::Key(value)
+        VaultEntry::Key(value)
     }
 }
 
-impl Display for Secret {
+impl Display for VaultEntry {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Login(acc) => write!(f, "{}", acc),
@@ -67,8 +67,38 @@ impl Display for KeyDetails {
     }
 }
 
+impl VaultEntry {
+    pub fn print(&self) {
+        match self {
+            Self::Key(key) => key.print(),
+            Self::Login(acc) => acc.print(),
+        }
+    }
+
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Login(login) => &login.account_name,
+            Self::Key(key) => &key.key_name,
+        }
+    }
+
+    pub fn to_csv(&self) -> String {
+        match self {
+            Self::Key(api) => format!(
+                "key,{},{},{},{}",
+                api.key_name, api.user_name, api.description, api.key_value
+            ),
+
+            Self::Login(login) => format!(
+                "login,{},{},{}",
+                login.account_name, login.user_name, login.password
+            ),
+        }
+    }
+}
+
 impl LoginDetails {
-    fn print(&self) {
+    pub fn print(&self) {
         println!("Name:          {}", self.account_name);
         println!("User:          {}", self.user_name);
         println!("Pass:          {}", self.password);
@@ -83,50 +113,35 @@ impl LoginDetails {
         println!();
     }
 
-    fn print_field(&self, field: FieldType) {
+    pub fn print_field(&self, field: LoginField, with_prefix: bool) {
+        let field_label = self.field_label(field).unwrap_or("");
+
+        let field_value = self.field(field).unwrap_or("");
+
+        if with_prefix {
+            print!("{}:   ", field_label);
+        }
+        println!("{}", field_value);
+    }
+
+    fn field_label(&self, field: LoginField) -> Option<&str> {
         match field {
-            FieldType::User => print_result("User", &self.user_name),
-            FieldType::Secname => print_result("Name", &self.account_name),
-            FieldType::Pass => print_result("Pass", &self.password),
-            _ => (),
+            LoginField::User => Some("User"),
+            LoginField::Pass => Some("Pass"),
+            LoginField::Name => Some("Name"),
         }
     }
 
-    fn get_field(&self, field: FieldType) -> String {
+    pub fn field(&self, field: LoginField) -> Option<&str> {
         match field {
-            FieldType::User => self.user_name.clone(),
-            FieldType::Secname => self.account_name.clone(),
-            FieldType::Pass => self.password.clone(),
-            _ => "".to_string(),
+            LoginField::User => Some(&self.user_name),
+            LoginField::Name => Some(&self.account_name),
+            LoginField::Pass => Some(&self.password),
         }
     }
 
-    fn get_json_str(&self) -> String {
-        match serde_json::to_string_pretty(self) {
-            Err(_) => "".to_string(),
-            Ok(j) => j,
-        }
-    }
-
-    fn get_field_json_str(&self, field: FieldType) -> String {
-        let json_str = match field {
-            FieldType::User => serde_json::json!({"User": self.user_name}),
-            FieldType::Secname => serde_json::json!({"Name": self.account_name}),
-            FieldType::Pass => serde_json::json!({"Pass": self.password}),
-            _ => return "".to_string(),
-        };
-
-        json_str.to_string()
-    }
-
-    fn send_field_to_clipboard(&self, field: FieldType) -> anyhow::Result<()> {
-        let data = match field {
-            FieldType::User => &self.user_name,
-            FieldType::Secname => &self.account_name,
-            FieldType::Pass => &self.password,
-            _ => "",
-        };
-
+    pub fn send_field_to_clipboard(&self, field: LoginField) -> anyhow::Result<()> {
+        let data = self.field(field).unwrap_or("");
         let mut clipboard = Clipboard::new()?;
 
         clipboard.set_text(data)?;
@@ -134,17 +149,10 @@ impl LoginDetails {
         sleep(time::Duration::from_millis(5));
         Ok(())
     }
-
-    fn to_comma_separated_string(&self) -> String {
-        format!(
-            "login,{},{},{}",
-            self.account_name, self.user_name, self.password
-        )
-    }
 }
 
 impl KeyDetails {
-    fn print(&self) {
+    pub fn print(&self) {
         println!("Name:          {}", self.key_name);
         println!("User:          {}", self.user_name);
         println!("Desc:          {}", self.description);
@@ -160,122 +168,42 @@ impl KeyDetails {
         println!();
     }
 
-    fn print_field(&self, field: FieldType) {
+    fn field_label(&self, field: KeyField) -> Option<&str> {
         match field {
-            FieldType::Secname => print_result("Name", &self.key_name),
-            FieldType::Desc => print_result("Desc", &self.description),
-            FieldType::User => print_result("User", &self.user_name),
-            FieldType::Key => print_result("Key", &self.key_value),
-            _ => (),
+            KeyField::Name => Some("Name"),
+            KeyField::Desc => Some("Desc"),
+            KeyField::User => Some("User"),
+            KeyField::Key => Some("Key"),
         }
     }
 
-    fn get_field(&self, field: FieldType) -> String {
+    pub fn field(&self, field: KeyField) -> Option<&str> {
         match field {
-            FieldType::Secname => self.key_name.clone(),
-            FieldType::Desc => self.description.clone(),
-            FieldType::User => self.user_name.clone(),
-            FieldType::Key => self.key_value.clone(),
-            _ => "".to_string(),
-        }
-    }
-    fn get_json_str(&self) -> String {
-        match serde_json::to_string_pretty(self) {
-            Err(_) => "".to_string(),
-            Ok(j) => j,
+            KeyField::Name => Some(&self.key_name),
+            KeyField::Desc => Some(&self.description),
+            KeyField::User => Some(&self.user_name),
+            KeyField::Key => Some(&self.key_value),
         }
     }
 
-    fn get_field_json_str(&self, field: FieldType) -> String {
-        let json_str = match field {
-            FieldType::Secname => serde_json::json!({"Name": &self.key_name}),
-            FieldType::Desc => serde_json::json!({"Description": &self.description}),
-            FieldType::User => serde_json::json!({"User": &self.user_name}),
-            FieldType::Key => serde_json::json!({"Key": &self.key_value}),
-            _ => return "".to_string(),
-        };
-        json_str.to_string()
+    pub fn print_field(&self, field: KeyField, with_prefix: bool) {
+        let field_label = self.field_label(field).unwrap_or("");
+
+        let field_value = self.field(field).unwrap_or("");
+
+        if with_prefix {
+            print!("{}:   ", field_label);
+        }
+        println!("{}", field_value);
     }
 
-    fn send_field_to_clipboard(&self, field: FieldType) -> anyhow::Result<()> {
-        let data = match field {
-            FieldType::Secname => &self.key_name,
-            FieldType::Desc => &self.description,
-            FieldType::User => &self.user_name,
-            FieldType::Key => &self.key_value,
-            _ => "",
-        };
-
+    pub fn send_field_to_clipboard(&self, field: KeyField) -> anyhow::Result<()> {
+        let data = self.field(field).unwrap_or("");
         let mut clipboard = Clipboard::new()?;
 
         clipboard.set_text(data)?;
         // to stop clipboard from being dropped early which causes an error on linux
         sleep(time::Duration::from_millis(5));
         Ok(())
-    }
-
-    fn to_comma_separated_string(&self) -> String {
-        format!(
-            "key,{},{},{},{}",
-            self.key_name, self.user_name, self.description, self.key_value
-        )
-    }
-}
-
-impl Secret {
-    pub fn print_field(&self, field: FieldType) {
-        match self {
-            Self::Key(keyobj) => keyobj.print_field(field),
-            Self::Login(accountobj) => accountobj.print_field(field),
-        }
-    }
-
-    pub fn print(&self) {
-        match self {
-            Self::Key(key) => key.print(),
-            Self::Login(acc) => acc.print(),
-        }
-    }
-
-    pub fn get_field(&self, field: FieldType) -> String {
-        match self {
-            Self::Key(key) => key.get_field(field),
-            Self::Login(acc) => acc.get_field(field),
-        }
-    }
-
-    pub fn get_json_str(&self) -> String {
-        match self {
-            Self::Key(key) => key.get_json_str(),
-            Self::Login(acc) => acc.get_json_str(),
-        }
-    }
-
-    pub fn get_field_json_str(&self, field: FieldType) -> String {
-        match self {
-            Self::Key(key) => key.get_field_json_str(field),
-            Self::Login(acc) => acc.get_field_json_str(field),
-        }
-    }
-
-    pub fn get_name(&self) -> String {
-        match self {
-            Self::Login(acc) => acc.account_name.clone(),
-            Self::Key(key) => key.key_name.clone(),
-        }
-    }
-
-    pub fn send_field_to_clipboard(&self, field: FieldType) -> anyhow::Result<()> {
-        match self {
-            Self::Login(acc) => acc.send_field_to_clipboard(field),
-            Self::Key(key) => key.send_field_to_clipboard(field),
-        }
-    }
-
-    pub fn to_comma_separated_string(&self) -> String {
-        match self {
-            Self::Login(acc) => acc.to_comma_separated_string(),
-            Self::Key(key) => key.to_comma_separated_string(),
-        }
     }
 }

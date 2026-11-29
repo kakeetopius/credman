@@ -2,8 +2,8 @@ use anyhow::anyhow;
 use rusqlite::Connection;
 
 use crate::{
-    objects::{KeyDetails, LoginDetails, Secret},
-    util::argparser::FieldType,
+    objects::{KeyDetails, LoginDetails},
+    util::argparser::{KeyField, LoginField},
 };
 
 pub fn check_account_exists(
@@ -64,7 +64,7 @@ pub fn delete_key_from_db(key_name: &str, dbcon: &Connection) -> Result<usize, r
     Ok(affected_rows)
 }
 
-pub fn get_account_from_db(account_name: &str, dbcon: &Connection) -> anyhow::Result<Secret> {
+pub fn get_account_from_db(account_name: &str, dbcon: &Connection) -> anyhow::Result<LoginDetails> {
     let query = "SELECT acc_name, user_name, password, created_at, password_last_changed FROM account WHERE acc_name = ?1;";
     let mut stmt = dbcon.prepare(query)?;
     let mut results = stmt.query([account_name])?;
@@ -77,14 +77,13 @@ pub fn get_account_from_db(account_name: &str, dbcon: &Connection) -> anyhow::Re
             password: row.get(2)?,
             created_at: row.get(3)?,
             password_last_changed: row.get(4)?,
-        }
-        .into())
+        })
     } else {
         Err(anyhow!(format!("Account {} not found", account_name)))
     }
 }
 
-pub fn get_key_from_db(key_name: &str, dbcon: &Connection) -> anyhow::Result<Secret> {
+pub fn get_key_from_db(key_name: &str, dbcon: &Connection) -> anyhow::Result<KeyDetails> {
     let query = "SELECT api_name, description, user_name, api_key, created_at, api_key_last_changed FROM api_keys WHERE api_name = ?1;";
     let mut stmt = dbcon.prepare(query)?;
     let mut results = stmt.query([key_name])?;
@@ -98,14 +97,13 @@ pub fn get_key_from_db(key_name: &str, dbcon: &Connection) -> anyhow::Result<Sec
             key_value: row.get(3)?,
             created_at: row.get(4)?,
             key_last_changed: row.get(5)?,
-        }
-        .into())
+        })
     } else {
         Err(anyhow!(format!("Key {} not found", key_name)))
     }
 }
 
-pub fn get_all_accounts_from_db(dbcon: &Connection) -> Result<Vec<Secret>, rusqlite::Error> {
+pub fn get_all_accounts_from_db(dbcon: &Connection) -> Result<Vec<LoginDetails>, rusqlite::Error> {
     let query =
         "SELECT acc_name, user_name, password, created_at, password_last_changed FROM account;";
     let mut stmt = dbcon.prepare(query)?;
@@ -119,15 +117,15 @@ pub fn get_all_accounts_from_db(dbcon: &Connection) -> Result<Vec<Secret>, rusql
         })
     })?;
 
-    let mut results: Vec<Secret> = Vec::new();
+    let mut results: Vec<LoginDetails> = Vec::new();
 
     for row in rows.flatten() {
-        results.push(row.into())
+        results.push(row)
     }
     Ok(results)
 }
 
-pub fn get_all_keys_from_db(dbcon: &Connection) -> Result<Vec<Secret>, rusqlite::Error> {
+pub fn get_all_keys_from_db(dbcon: &Connection) -> Result<Vec<KeyDetails>, rusqlite::Error> {
     let query = "SELECT api_name, description, user_name, api_key, created_at, api_key_last_changed FROM api_keys;";
     let mut stmt = dbcon.prepare(query)?;
     let rows = stmt.query_map([], |row| {
@@ -141,26 +139,23 @@ pub fn get_all_keys_from_db(dbcon: &Connection) -> Result<Vec<Secret>, rusqlite:
         })
     })?;
 
-    let mut results: Vec<Secret> = Vec::new();
+    let mut results: Vec<KeyDetails> = Vec::new();
     for result in rows.into_iter().flatten() {
-        results.push(result.into());
+        results.push(result);
     }
     Ok(results)
 }
 
 pub fn change_db_account_field(
     account_name: &str,
-    field: FieldType,
+    field: LoginField,
     new_value: &str,
     dbcon: &Connection,
 ) -> anyhow::Result<usize> {
     let field_to_change = match field {
-        FieldType::User => "user_name",
-        FieldType::Secname => "acc_name",
-        FieldType::Pass => "password",
-        _ => {
-            return Err(anyhow!("The given field is invalid for a login credential"));
-        }
+        LoginField::User => "user_name",
+        LoginField::Name => "acc_name",
+        LoginField::Pass => "password",
     };
 
     let query = format!(
@@ -174,18 +169,15 @@ pub fn change_db_account_field(
 
 pub fn change_db_key_field(
     key_name: &str,
-    field: FieldType,
+    field: KeyField,
     new_value: &str,
     dbcon: &Connection,
 ) -> anyhow::Result<usize> {
     let field_to_change = match field {
-        FieldType::User => "user_name",
-        FieldType::Secname => "api_name",
-        FieldType::Desc => "description",
-        FieldType::Key => "api_key",
-        _ => {
-            return Err(anyhow!("The given field is invalid for a key."));
-        }
+        KeyField::User => "user_name",
+        KeyField::Name => "api_name",
+        KeyField::Desc => "description",
+        KeyField::Key => "api_key",
     };
 
     let query = format!(

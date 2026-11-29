@@ -1,27 +1,24 @@
-use std::fmt::Display;
+use clap::{Args, Parser, Subcommand, ValueEnum};
+use clap_complete::{Shell, ValueHint};
 
-use clap::{Args, Parser, Subcommand, ValueEnum, ValueHint};
-use clap_complete::Shell;
-
-/// A simple tool to manage and securely store secrets like login credentials and keys locally.
 #[derive(Parser, Debug)]
 #[command
-    (version, about, long_about = None, author = "Kakeeto Pius",
-    after_long_help = "Note: cman checks the credential database in order of preference from the following places.\n\
-    1. Command line argument --db-file\n\
-    2. Environment variable $CMAN_DBFILE\n\
-    3. Default location $HOME/.creds.db"
+(version, about, long_about = None, author = "Kakeeto Pius",
+after_long_help = "Note: cman checks the credential database in order of preference from the following places.\n
+1. Command line argument --db-file\n
+2. Environment variable $CMAN_DBFILE\n
+3. Default location $HOME/.creds.db"
 )]
 pub struct CmanArgs {
     #[command(subcommand)]
     pub command: Commands,
 
     #[arg(long, global = true, value_hint = ValueHint::FilePath)]
-    /// The path to the database file.
+    /// Path to the database file.
     pub db_file: Option<String>,
 
     #[arg(long, global = true, value_hint = ValueHint::FilePath)]
-    /// A path to a file containing the decryption password on the first line.
+    /// Path to a file containing the decryption password on its first line.
     pub passwd_file: Option<String>,
 }
 
@@ -30,41 +27,44 @@ pub enum Commands {
     /// Create a new database.
     Init(InitArgs),
 
+    /// Manage login credentials.
+    Login {
+        #[command(subcommand)]
+        command: LoginCommands,
+    },
+
+    /// Manage keys.
+    Key {
+        #[command(subcommand)]
+        command: KeyCommands,
+    },
+
     /// Add a secret to storage.
     #[command(
         after_long_help = "Rules for batch file:\n1. Each line has comma separated details of a single secret with the type as the first field\n\
         2. For type 'login' the format is login,secretname,username,password\n3. For type 'key' the format is key,secretname,username,description,key\n\
-        4. If it is required that a given login credential's password is automatically generated, use ? as a placeholder ie login,secretname,username,?\n\
-        \n Note: If the --type argument is not given 'login' is assumed."
+        4. If it is required that a given login credential's password is automatically generated, use ? as a placeholder ie login,secretname,username,?"
     )]
-    Add(AddArgs),
 
-    /// Alter details of a particular secret.
-    #[command(after_long_help = "Note: If the --type argument is not given 'login' is assumed.")]
-    Change(ChangeArgs),
+    /// Import secrets
+    Import(ImportArgs),
 
-    /// Retrieve details about one or more secrets.
-    #[command(after_long_help = "Note: If the --type argument is not given 'login' is assumed.")]
-    Get(GetArgs),
-
-    /// Delete one or more secrets permanently from storage. Use with care.
-    #[command(after_long_help = "Note: If the --type argument is not given 'login' is assumed.")]
-    Delete(DeleteArgs),
-
-    /// List all stored secrets of a particular type.
-    #[command(after_long_help = "Note: If the --type argument is not given 'login' is assumed.")]
-    Ls(LsArgs),
-
-    /// Export stored secrets.
+    /// Export all secrets.
     Export(ExportArgs),
 
-    /// Pull the credential database from a remote url.
-    #[command(
-        after_long_help = "The url can be provided via the environment variable CMAN_DBURL or via the --url flag."
-    )]
+    /// Pull the credential database from a remote URL.
     Pull(PullArgs),
 
-    /// Generate shell completions
+    /// Print all secrets.
+    Ls,
+
+    /// Carry out administrative tasks on the database.
+    Admin {
+        #[command(subcommand)]
+        commands: AdminCommands,
+    },
+
+    /// Generate shell completions.
     Completions {
         #[arg(value_enum)]
         shell: Shell,
@@ -73,7 +73,7 @@ pub enum Commands {
 
 #[derive(Args, Debug)]
 pub struct InitArgs {
-    //The path to initialse the database.
+    /// The path to initialse the database.
     #[arg(
         short,
         long,
@@ -82,109 +82,148 @@ pub struct InitArgs {
     pub path: Option<String>,
 }
 
-#[derive(Args, Debug)]
-pub struct AddArgs {
-    /// The name of the secret to add to storage. Note that the word "master" cannot be used as a
-    /// name
-    pub secret: Option<String>,
+#[derive(Subcommand, Debug)]
+pub enum LoginCommands {
+    /// Add a login credential.
+    Add(AddLoginArgs),
 
-    /// The type of Secret.
-    #[arg(value_enum, short = 't', long = "type")]
-    pub secret_type: Option<SecretType>,
+    /// Retrieve login credentials.
+    Get(GetLoginArgs),
 
-    /// The length of the password to generate. The default is 16 characters.
-    #[arg(short = 'l', long = "len")]
-    pub passlen: Option<usize>,
+    /// Change a login credential.
+    Change(ChangeLoginArgs),
 
-    /// Do not automatically generate the password, the user is instead prompted for one.
-    #[arg(long = "no-auto")]
-    pub no_auto: bool,
+    /// Delete login credentials.
+    Delete(DeleteEntriesArgs),
 
-    /// Add secrets from a file containing credentials one per line (Use cman add --help for more details).
-    #[arg(short, long, value_name = "PATH", value_hint = ValueHint::FilePath)]
-    pub batch: Option<String>,
+    /// List login credentials.
+    Ls,
+
+    /// Export login credentials.
+    Export(ExportArgs),
 }
 
 #[derive(Args, Debug)]
-pub struct ChangeArgs {
-    /// The name of the secret to change details for. If the word "master" is given the master password is
-    /// what is changed.
-    pub secret: Option<String>,
+pub struct AddLoginArgs {
+    /// Unique name of the login credential.
+    pub name: Option<String>,
 
-    /// The type of Secret.
-    #[arg(value_enum, short = 't', long = "type")]
-    pub secret_type: Option<SecretType>,
+    /// Username or account identifier.
+    #[arg(short, long)]
+    pub user: Option<String>,
 
-    /// The field of the secret to change.
-    #[arg(value_enum, short, long = "field")]
-    pub field: Option<FieldType>,
+    /// Password to store. If omitted, cman generates one unless --no-auto is supplied.
+    #[arg(long)]
+    pub password: Option<String>,
 
-    /// The length of the password to generate. The default is 16 characters.
-    #[arg(short = 'l', long = "len")]
-    pub passlen: Option<usize>,
+    /// Length of the generated password.
+    #[arg(short = 'l', long)]
+    pub len: Option<usize>,
 
-    /// Do not automatically generate a password, the user is instead prompted for one.
+    /// Prompt for a password instead of generating one.
     #[arg(long = "no-auto")]
     pub no_auto: bool,
 }
 
 #[derive(Args, Debug)]
-pub struct GetArgs {
-    /// The name(s) of the secret to retrieve details for from storage.
-    pub secret: Option<Vec<String>>,
+pub struct GetLoginArgs {
+    /// Names of login credentials to retrieve.
+    pub names: Option<Vec<String>>,
 
-    /// The type of Secret.
-    #[arg(value_enum, short = 't', long = "type")]
-    pub secret_type: Option<SecretType>,
+    /// Field to retrieve.
+    #[arg(short, long, value_enum)]
+    pub field: Option<LoginField>,
 
-    /// Get a particular field of the secret(s)
-    #[arg(value_enum, short, long = "field")]
-    pub field: Option<FieldType>,
-
-    /// Get many secrets at once
-    #[arg(short, long)]
-    pub multiple: bool,
-
-    /// Do not print prefixes to stdout. Only the secret's retrieved details are printed.
-    #[arg(short, long)]
-    pub quiet: bool,
-
-    /// Print the results returned in json form.
-    #[arg(short, long)]
-    pub json: bool,
-
-    #[arg(short, long)]
-    /// Print json ouput as pretty-formatted JSON
-    pub pretty: bool,
-
-    /// Do not copy the secret to the clipboard
-    #[arg(long = "no-clipboard")]
-    pub no_clipboard: bool,
+    #[command(flatten)]
+    pub common: CommonGetArgs,
 }
 
 #[derive(Args, Debug)]
-pub struct DeleteArgs {
-    /// The name(s) of the secret to delete from storage.
-    pub secret: Option<Vec<String>>,
+pub struct ChangeLoginArgs {
+    /// Name of the login credential to change.
+    pub name: Option<String>,
 
-    /// The type of Secret.
-    #[arg(value_enum, short = 't', long = "type")]
-    pub secret_type: Option<SecretType>,
+    /// Field to change.
+    #[arg(short, long, value_enum)]
+    pub field: Option<LoginField>,
 
-    /// Delete many secrets at once
+    /// New value for the selected field.
     #[arg(short, long)]
-    pub multiple: bool,
+    pub value: Option<String>,
+
+    /// Generate a new password of this length.
+    #[arg(short = 'l', long)]
+    pub len: Option<usize>,
+
+    /// Prompt for a new password instead of generating one.
+    #[arg(long = "no-auto")]
+    pub no_auto: bool,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum KeyCommands {
+    /// Add an API key or other key.
+    Add(AddKeyArgs),
+
+    /// Retrieve keys.
+    Get(GetKeyArgs),
+
+    /// Change a key.
+    Change(ChangeKeyArgs),
+
+    /// Delete keys.
+    Delete(DeleteEntriesArgs),
+
+    /// List keys.
+    Ls,
+
+    /// Export all keys
+    Export(ExportArgs),
 }
 
 #[derive(Args, Debug)]
-pub struct LsArgs {
-    /// The type of Secret.
-    #[arg(value_enum, short = 't', long = "type")]
-    pub secret_type: Option<SecretType>,
+pub struct AddKeyArgs {
+    /// Unique name of the key.
+    pub name: Option<String>,
 
+    /// Username or account identifier.
     #[arg(short, long)]
-    /// Get all secrets of all types
-    pub all: bool,
+    pub user: Option<String>,
+
+    /// Description of the key.
+    #[arg(short, long)]
+    pub description: Option<String>,
+
+    /// Key value to store. If omitted, cman prompts for it.
+    #[arg(short, long)]
+    pub key: Option<String>,
+}
+
+#[derive(Args, Debug)]
+pub struct GetKeyArgs {
+    /// Names of keys to retrieve.
+    pub names: Option<Vec<String>>,
+
+    /// Field to retrieve.
+    #[arg(short, long, value_enum)]
+    pub field: Option<KeyField>,
+
+    #[command(flatten)]
+    pub common: CommonGetArgs,
+}
+
+#[derive(Args, Debug)]
+pub struct ChangeKeyArgs {
+    /// Name of the key to change.
+    pub name: Option<String>,
+
+    /// Field to change.
+    #[arg(short, long, value_enum)]
+    pub field: Option<KeyField>,
+
+    /// New value for the selected field.
+    #[arg(short, long)]
+    pub value: Option<String>,
 }
 
 #[derive(Args, Debug)]
@@ -201,10 +240,6 @@ pub struct PullArgs {
 
 #[derive(Args, Debug)]
 pub struct ExportArgs {
-    /// The type of secret to export
-    #[arg(value_enum, short = 't', long = "type")]
-    pub secret_type: Option<SecretType>,
-
     /// Format to export the secret as.
     #[arg(value_enum, short, long, default_value = "list")]
     pub format: ExportFormats,
@@ -216,68 +251,113 @@ pub struct ExportArgs {
     /// File to write the exported secrets to. If omitted, output is printed to stdout.
     #[arg(short, long, value_name = "PATH", value_hint = ValueHint::FilePath)]
     pub output_file: Option<String>,
+}
 
-    #[arg(short, long)]
-    /// Export all secrets of all types
-    pub all: bool,
+#[derive(Args, Debug)]
+pub struct ImportArgs {
+    /// File to import credentials from.
+    #[arg(short, long, value_name = "PATH", value_hint = ValueHint::FilePath)]
+    pub file: String,
+
+    /// The length of passwords to generate for entries with the password placeholder '?'
+    #[arg(short = 'l', long)]
+    pub passlen: Option<usize>,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum AdminCommands {
+    /// Change the master password
+    ChangeMaster,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, ValueEnum)]
 pub enum ExportFormats {
-    /// A single set of login details or key details per line. The same format that `cman add` uses.
+    /// A single set of login details or key details per line. The same format that cman add uses.
     List,
     /// JSON array of login credentials and keys.
     Json,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, ValueEnum)]
-pub enum SecretType {
-    /// The secret is a login credential.
-    Login,
-
-    /// The secret is a key.
-    Key,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, ValueEnum)]
-pub enum FieldType {
-    /// The username for the secret.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum LoginField {
+    /// Username or account identifier.
     User,
 
-    /// The unique name of the secret.
-    Secname,
+    /// Unique entry name.
+    Name,
 
-    /// The Password (LOGIN ONLY)
+    /// Login password.
     Pass,
+}
 
-    /// The description of a key (KEY ONLY)
+impl std::fmt::Display for LoginField {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let value = match self {
+            Self::User => "user",
+            Self::Name => "name",
+            Self::Pass => "pass",
+        };
+
+        write!(f, "{value}")
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum KeyField {
+    /// Unique entry name.
+    Name,
+
+    /// Key description.
     Desc,
 
-    /// The Key. (KEY ONLY)
+    /// Username or account identifier.
+    User,
+
+    /// Key value.
     Key,
 }
 
-impl Display for SecretType {
+impl std::fmt::Display for KeyField {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let str = match self {
-            Self::Login => "login",
+        let value = match self {
+            Self::Name => "name",
+            Self::Desc => "desc",
+            Self::User => "user",
             Self::Key => "key",
         };
 
-        write!(f, "{}", str)
+        write!(f, "{value}")
     }
 }
+#[derive(Args, Debug)]
+pub struct CommonGetArgs {
+    /// Print only the requested value.
+    #[arg(short, long)]
+    pub quiet: bool,
 
-impl Display for FieldType {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let str = match self {
-            Self::User => "user_name",
-            Self::Secname => "secret_name",
-            Self::Pass => "password",
-            Self::Desc => "description",
-            Self::Key => "key",
-        };
+    /// Get one or more secrets interactively.
+    #[arg(short, long)]
+    pub multiple: bool,
 
-        write!(f, "{}", str)
-    }
+    /// Print JSON output.
+    #[arg(short, long)]
+    pub json: bool,
+
+    /// Pretty-print JSON output.
+    #[arg(short, long)]
+    pub pretty: bool,
+
+    /// Do not copy the selected value to the clipboard.
+    #[arg(long = "no-clipboard")]
+    pub no_clipboard: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct DeleteEntriesArgs {
+    /// Names of entries to delete.
+    pub names: Option<Vec<String>>,
+
+    /// Delete multiple entries.
+    #[arg(short, long)]
+    pub multiple: bool,
 }

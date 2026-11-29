@@ -8,7 +8,9 @@ use rusqlite::Connection;
 use crate::{
     db,
     util::{
-        argparser::{CmanArgs, Commands, InitArgs, LsArgs, PullArgs, SecretType},
+        argparser::{
+            AdminCommands, CmanArgs, Commands, InitArgs, KeyCommands, LoginCommands, PullArgs,
+        },
         ioutils,
     },
 };
@@ -18,6 +20,7 @@ mod change;
 mod delete;
 mod export;
 mod get;
+mod ls;
 
 type Result = std::result::Result<(), anyhow::Error>;
 
@@ -43,12 +46,12 @@ pub fn run_command(args: CmanArgs) -> Result {
     )?;
 
     match &args.command {
-        Commands::Add(a) => add::run_add(a, &dbcon),
-        Commands::Get(a) => get::run_get(a, &dbcon),
-        Commands::Change(a) => change::run_change(a, &dbcon),
-        Commands::Delete(a) => delete::run_delete(a, &dbcon),
-        Commands::Ls(a) => run_list(a, &dbcon),
-        Commands::Export(a) => export::run_export(a, &dbcon),
+        Commands::Login { command } => run_login_cmd(command, &dbcon),
+        Commands::Key { command } => run_key_cmd(command, &dbcon),
+        Commands::Export(a) => export::run_export_all(a, &dbcon),
+        Commands::Ls => ls::run_list_all(&dbcon),
+        Commands::Import(args) => add::run_import_secrets(&args.file, args.passlen, &dbcon),
+        Commands::Admin { commands } => run_admin_tasks(commands, &dbcon),
         _ => Ok(()),
     }
 }
@@ -71,25 +74,36 @@ fn run_init(args: &InitArgs) -> Result {
     Ok(())
 }
 
-fn run_list(args: &LsArgs, dbcon: &Connection) -> Result {
-    let results = if args.all {
-        let mut results = Vec::new();
-        results.extend(db::get_all_accounts_from_db(dbcon)?);
-        results.extend(db::get_all_keys_from_db(dbcon)?);
-
-        results
-    } else {
-        let secret_type = args.secret_type.unwrap_or(SecretType::Login);
-        match secret_type {
-            SecretType::Login => db::get_all_accounts_from_db(dbcon)?,
-            SecretType::Key => db::get_all_keys_from_db(dbcon)?,
-        }
-    };
-
-    for result in results {
-        result.print();
+fn run_login_cmd(command: &LoginCommands, dbcon: &Connection) -> Result {
+    match command {
+        LoginCommands::Add(args) => add::run_add_login(args, dbcon),
+        LoginCommands::Get(args) => get::run_get_login_entries(args, dbcon),
+        LoginCommands::Change(args) => change::run_change_login(args, dbcon),
+        LoginCommands::Delete(args) => delete::run_delete_login_cred(args, dbcon),
+        LoginCommands::Export(args) => export::run_export_logins(args, dbcon),
+        LoginCommands::Ls => ls::run_list_logins(dbcon),
     }
-    Ok(())
+}
+
+fn run_key_cmd(command: &KeyCommands, dbcon: &Connection) -> Result {
+    match command {
+        KeyCommands::Add(args) => add::run_add_key(args, dbcon),
+        KeyCommands::Get(args) => get::run_get_key_entries(args, dbcon),
+        KeyCommands::Change(args) => change::run_change_key(args, dbcon),
+        KeyCommands::Delete(args) => delete::run_delete_key(args, dbcon),
+        KeyCommands::Export(args) => export::run_export_keys(args, dbcon),
+        KeyCommands::Ls => ls::run_list_keys(dbcon),
+    }
+}
+
+fn run_admin_tasks(command: &AdminCommands, dbcon: &Connection) -> Result {
+    match command {
+        AdminCommands::ChangeMaster => {
+            db::change_db_password(dbcon)?;
+            println!("Master Password Changed Successfully");
+            Ok(())
+        }
+    }
 }
 
 fn run_pull(args: &PullArgs) -> Result {

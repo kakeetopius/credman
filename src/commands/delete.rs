@@ -4,33 +4,23 @@ use rusqlite::Connection;
 use crate::{
     commands::{Result, get},
     db,
-    util::{
-        argparser::{DeleteArgs, SecretType},
-        ioutils::get_user_confirmation,
-    },
+    util::{argparser::DeleteEntriesArgs, ioutils::get_user_confirmation},
 };
 
-pub fn run_delete(args: &DeleteArgs, dbcon: &Connection) -> Result {
-    let secret_type = args.secret_type.unwrap_or(SecretType::Login);
-
-    match secret_type {
-        SecretType::Login => delete_acc(args, dbcon)?,
-        SecretType::Key => delete_key(args, dbcon)?,
-    };
-    Ok(())
-}
-
-fn delete_acc(args: &DeleteArgs, dbcon: &Connection) -> Result {
-    let accounts = match &args.secret {
+pub fn run_delete_login_cred(args: &DeleteEntriesArgs, dbcon: &Connection) -> Result {
+    let accounts = match &args.names {
         Some(accounts) => accounts.clone(),
         None => {
             let accounts = if args.multiple {
-                get::get_accounts_from_user(dbcon)?
+                get::get_login_entry_names_from_user(dbcon)?
             } else {
-                vec![get::get_account_from_user(dbcon)?]
+                vec![get::get_login_entry_name_from_user(dbcon)?]
             };
 
-            accounts.iter().map(|secret| secret.get_name()).collect()
+            accounts
+                .into_iter()
+                .map(|secret| secret.account_name)
+                .collect()
         }
     };
 
@@ -66,16 +56,16 @@ fn delete_acc(args: &DeleteArgs, dbcon: &Connection) -> Result {
     Ok(())
 }
 
-fn delete_key(args: &DeleteArgs, dbcon: &Connection) -> Result {
-    let keys = match &args.secret {
+pub fn run_delete_key(args: &DeleteEntriesArgs, dbcon: &Connection) -> Result {
+    let keys = match &args.names {
         Some(keys) => keys.clone(),
         None => {
             let gotkeys = if args.multiple {
-                get::get_keys_from_user(dbcon)?
+                get::get_keys_entry_name_from_user(dbcon)?
             } else {
-                vec![get::get_key_from_user(dbcon)?]
+                vec![get::get_key_entry_name_from_user(dbcon)?]
             };
-            gotkeys.iter().map(|secret| secret.get_name()).collect()
+            gotkeys.into_iter().map(|secret| secret.key_name).collect()
         }
     };
 

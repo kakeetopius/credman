@@ -3,7 +3,7 @@ use std::{
     io::{BufRead, BufReader},
 };
 
-use anyhow::anyhow;
+use anyhow::{Context, anyhow};
 use rusqlite::Connection;
 
 use crate::{
@@ -11,53 +11,43 @@ use crate::{
     db,
     objects::{KeyDetails, LoginDetails},
     util::{
-        argparser::{AddArgs, SecretType},
+        argparser::{AddKeyArgs, AddLoginArgs},
         ioutils::get_terminal_input,
         passgen,
     },
 };
-pub fn run_add(args: &AddArgs, dbcon: &Connection) -> Result {
-    let sec_type = args.secret_type.unwrap_or(SecretType::Login);
-    let sec_name = match &args.secret {
-        Some(name) => name,
-        None => {
-            if args.batch.is_none() {
-                return Err(anyhow!(
-                    "Please provide a secret to add. Use 'cman add --help' for more details."
-                ));
-            }
-            ""
-        }
-    };
 
-    if sec_name == "master" {
+pub fn run_add_login(args: &AddLoginArgs, dbcon: &Connection) -> Result {
+    let name = args
+        .name
+        .clone()
+        .context("The name for the new login credential cannot be empty")?;
+
+    if name == "master" {
         return Err(anyhow!(
             "Cannot use the name 'master' because it is reserved for the master password."
         ));
     }
-    if let Some(batch_file) = &args.batch {
-        return add_secrets_from_batch(batch_file, args.passlen, dbcon);
-    }
 
-    match sec_type {
-        SecretType::Login => add_new_acc(sec_name, args.passlen, args.no_auto, dbcon)?,
-        SecretType::Key => add_new_key(sec_name, dbcon)?,
-    };
-    println!("Added Successfully");
-    Ok(())
-}
-
-fn add_new_acc(name: &str, passlen: Option<usize>, noautopass: bool, dbcon: &Connection) -> Result {
-    let exists = db::check_account_exists(name, dbcon)?;
+    let exists = db::check_account_exists(&name, dbcon)?;
     if exists {
         return Err(anyhow!(format!("Account '{}' already exists", name)));
     }
-    let user_name = get_terminal_input("Enter username for the account", false, false)?;
 
-    let pass = if noautopass {
-        get_terminal_input("Enter Password", true, true)?
-    } else {
-        passgen::get_random_pass(passlen)?
+    let user_name = match &args.user {
+        Some(u) => u.to_owned(),
+        None => get_terminal_input("Enter username for the account", false, false)?,
+    };
+
+    let pass = match &args.password {
+        Some(p) => p.to_owned(),
+        None => {
+            if args.no_auto {
+                get_terminal_input("Enter Password", true, true)?
+            } else {
+                passgen::get_random_pass(args.len)?
+            }
+        }
     };
 
     db::add_account_to_db(
@@ -69,25 +59,49 @@ fn add_new_acc(name: &str, passlen: Option<usize>, noautopass: bool, dbcon: &Con
         },
         dbcon,
     )?;
+    println!("Added Successfully");
     Ok(())
 }
 
-fn add_new_key(name: &str, dbcon: &Connection) -> Result {
-    let exists = db::check_key_exists(name, dbcon)?;
+pub fn run_add_key(args: &AddKeyArgs, dbcon: &Connection) -> Result {
+    let name = args
+        .name
+        .clone()
+        .context("The name for the new key cannot be empty")?;
+
+    if name == "master" {
+        return Err(anyhow!(
+            "Cannot use the name 'master' because it is reserved for the master password."
+        ));
+    }
+
+    let exists = db::check_key_exists(&name, dbcon)?;
     if exists {
         return Err(anyhow!(format!("Key '{}' already exists", name)));
     }
-    let user_name = get_terminal_input(
-        "Enter username for the account associated with Key (if any)",
-        false,
-        false,
-    )?;
-    let desc = get_terminal_input(
-        "Enter a short description for the key (optional)",
-        false,
-        false,
-    )?;
-    let key_value = get_terminal_input("Enter the Key", false, false)?;
+
+    let user_name = match &args.user {
+        Some(u) => u.to_owned(),
+        None => get_terminal_input(
+            "Enter username for the account associated with Key (if any)",
+            false,
+            false,
+        )?,
+    };
+
+    let desc = match &args.description {
+        Some(desc) => desc.to_owned(),
+        None => get_terminal_input(
+            "Enter a short description for the key (optional)",
+            false,
+            false,
+        )?,
+    };
+
+    let key_value = match &args.key {
+        Some(key) => key.to_owned(),
+        None => get_terminal_input("Enter the Key", false, false)?,
+    };
 
     db::add_key_to_db(
         &KeyDetails {
@@ -99,10 +113,11 @@ fn add_new_key(name: &str, dbcon: &Connection) -> Result {
         },
         dbcon,
     )?;
+    println!("Added Successfully");
     Ok(())
 }
 
-fn add_secrets_from_batch(batch_file: &str, passlen: Option<usize>, dbcon: &Connection) -> Result {
+pub fn run_import_secrets(batch_file: &str, passlen: Option<usize>, dbcon: &Connection) -> Result {
     let file = File::open(batch_file)?;
     let reader = BufReader::new(file);
     let mut lineno = 1;
@@ -151,7 +166,7 @@ fn add_secrets_from_batch(batch_file: &str, passlen: Option<usize>, dbcon: &Conn
     Ok(())
 }
 
-fn add_acc_from_file_line(
+pub fn add_acc_from_file_line(
     dbcon: &Connection,
     fields: &[&str],
     lineno: i32,

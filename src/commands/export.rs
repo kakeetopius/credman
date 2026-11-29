@@ -3,25 +3,45 @@ use std::{fs, io, io::Write};
 use crate::{
     commands::{Connection, Result},
     db,
-    objects::Secret,
-    util::argparser::{ExportArgs, ExportFormats, SecretType},
+    objects::VaultEntry,
+    util::argparser::{ExportArgs, ExportFormats},
 };
 
-pub fn run_export(args: &ExportArgs, dbcon: &Connection) -> Result {
-    let secrets = if args.all {
-        let mut results = Vec::new();
-        results.extend(db::get_all_accounts_from_db(dbcon)?);
-        results.extend(db::get_all_keys_from_db(dbcon)?);
+pub fn run_export_all(args: &ExportArgs, dbcon: &Connection) -> Result {
+    let mut entries = Vec::<VaultEntry>::new();
+    entries.extend(
+        db::get_all_accounts_from_db(dbcon)?
+            .into_iter()
+            .map(VaultEntry::from),
+    );
+    entries.extend(
+        db::get_all_keys_from_db(dbcon)?
+            .into_iter()
+            .map(VaultEntry::from),
+    );
 
-        results
-    } else {
-        let secret_type = args.secret_type.unwrap_or(SecretType::Login);
-        match secret_type {
-            SecretType::Login => db::get_all_accounts_from_db(dbcon)?,
-            SecretType::Key => db::get_all_keys_from_db(dbcon)?,
-        }
-    };
+    export_entries(args, entries)
+}
 
+pub fn run_export_logins(args: &ExportArgs, dbcon: &Connection) -> Result {
+    let login_entries = db::get_all_accounts_from_db(dbcon)?
+        .into_iter()
+        .map(VaultEntry::from)
+        .collect();
+
+    export_entries(args, login_entries)
+}
+
+pub fn run_export_keys(args: &ExportArgs, dbcon: &Connection) -> Result {
+    let key_entries = db::get_all_keys_from_db(dbcon)?
+        .into_iter()
+        .map(VaultEntry::from)
+        .collect();
+
+    export_entries(args, key_entries)
+}
+
+fn export_entries(args: &ExportArgs, entries: Vec<VaultEntry>) -> Result {
     let mut out: Box<dyn Write> = if let Some(file) = &args.output_file {
         let f = fs::OpenOptions::new()
             .create(true)
@@ -34,28 +54,25 @@ pub fn run_export(args: &ExportArgs, dbcon: &Connection) -> Result {
     };
 
     match args.format {
-        ExportFormats::Json => export_json(secrets, &mut *out, args.pretty),
-        ExportFormats::List => export_txt(secrets, &mut *out),
+        ExportFormats::Json => export_json(entries, &mut *out, args.pretty),
+        ExportFormats::List => export_txt(entries, &mut *out),
     }
 }
 
-fn export_txt<W>(secrets: Vec<Secret>, out: &mut W) -> Result
+fn export_txt<W>(secrets: Vec<VaultEntry>, out: &mut W) -> Result
 where
     W: Write + ?Sized,
 {
-    let ips_strings: Vec<String> = secrets
-        .iter()
-        .map(|i| i.to_comma_separated_string())
-        .collect();
+    let entry_csvs: Vec<String> = secrets.iter().map(|i| i.to_csv()).collect();
 
-    let ips_string = ips_strings.join("\n");
+    let output = entry_csvs.join("\n");
 
-    std::io::copy(&mut ips_string.as_bytes(), out)?;
+    std::io::copy(&mut output.as_bytes(), out)?;
 
     Ok(())
 }
 
-fn export_json<W>(secrets: Vec<Secret>, out: &mut W, pretty: bool) -> Result
+fn export_json<W>(secrets: Vec<VaultEntry>, out: &mut W, pretty: bool) -> Result
 where
     W: Write + ?Sized,
 {

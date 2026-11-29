@@ -1,13 +1,6 @@
-use std::{fmt::Display, sync::Mutex, time::Duration};
+use std::{fmt::Display, time::Duration};
 
 use inquire::*;
-
-use crate::{
-    objects::Secret,
-    util::argparser::{CmanArgs, Commands, FieldType, GetArgs, SecretType},
-};
-
-static QUIET: Mutex<bool> = Mutex::new(false);
 
 pub fn get_terminal_input(prompt: &str, confirm: bool, private: bool) -> anyhow::Result<String> {
     if private {
@@ -64,54 +57,6 @@ pub fn get_user_confirmation(message: &str) -> anyhow::Result<bool> {
     Ok(ans)
 }
 
-pub fn print_result(field: &str, value: &str) {
-    let quiet = shouldbequiet();
-    if !quiet {
-        print!("{}:   ", field);
-    }
-    println!("{}", value);
-}
-
-pub fn print_secrets(secrets: &Vec<Secret>, getargs: &GetArgs) -> anyhow::Result<()> {
-    let sec_type = getargs.secret_type.unwrap_or(SecretType::Login);
-    let default_field = if sec_type == SecretType::Login {
-        FieldType::Pass
-    } else {
-        FieldType::Key
-    };
-
-    let quiet = shouldbequiet();
-    if !quiet {
-        println!()
-    }
-
-    for secret in secrets {
-        if let Some(fieldtype) = getargs.field {
-            secret.print_field(fieldtype);
-            continue;
-        }
-        secret.print();
-    }
-
-    if secrets.len() == 1 && !getargs.no_clipboard {
-        // send whatever field was requested to clipboard if only 1 secret was requested
-        secrets[0].send_field_to_clipboard(getargs.field.unwrap_or(default_field))?;
-    }
-
-    Ok(())
-}
-
-pub fn set_terminal_settings(args: &CmanArgs) {
-    if let Commands::Get(getargs) = &args.command
-        && getargs.quiet
-    {
-        let guard = QUIET.lock().ok();
-        if let Some(mut guard) = guard {
-            *guard = true;
-        }
-    }
-}
-
 pub fn new_spinner(msg: String) -> indicatif::ProgressBar {
     let spinner = indicatif::ProgressBar::new_spinner().with_message(msg);
     spinner.enable_steady_tick(Duration::from_millis(100));
@@ -122,12 +67,4 @@ pub fn new_spinner(msg: String) -> indicatif::ProgressBar {
     spinner.set_style(template);
 
     spinner
-}
-
-fn shouldbequiet() -> bool {
-    let guard = QUIET.lock().ok();
-    match guard {
-        Some(guard) => *guard,
-        None => false,
-    }
 }
