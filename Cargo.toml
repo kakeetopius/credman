@@ -19,7 +19,7 @@ anyhow = "1.0.104"
 
 [dependencies.rusqlite]
 version = "0.38.0"
-features = ["bundled-sqlcipher-vendored-openssl", "trace", "chrono"]
+features = ["sqlcipher", "trace", "chrono"]
 
 [[bin]]
 name = "cman"
